@@ -1,13 +1,443 @@
 # SEM 型号预设 — 自动匹配标尺参数
 # 新型号会自动追加，手动确认后保存
+#
+# 标尺来源优先级: TIFF元数据 > 图形检测 > OCR微区图 > OCR数据栏 > 手动
 
+# ── Hitachi / Oxford ──────────────────────────────────
 SU8600:
-  # Hitachi SU8600 冷场发射扫描电镜
+  vendor: Hitachi
+  type: cold-FE-SEM
   # 标尺格式：微区图底部嵌入虚线标尺 + 底部数据栏
   data_bar:
-    style: dark  # 暗底亮字数据栏
+    style: dark               # 暗底亮字数据栏
   scale_bar:
-    style: dashed  # 虚线标尺嵌入微区图底部
+    style: dashed             # 虚线标尺嵌入微区图底部
+    detection:
+      count_range: [20, 80]   # 亮像素计数范围
+      span_min: 100           # 最小跨度(px)
+  metadata:
+    tiff_tags: [65000, 65001] # Hitachi 自定义标签
+
+SU7000:
+  vendor: Hitachi
+  type: FE-SEM
+  data_bar:
+    style: dark
+  scale_bar:
+    style: dashed
     detection:
       count_range: [20, 80]
       span_min: 100
+
+SU5000:
+  vendor: Hitachi
+  type: FE-SEM
+  data_bar:
+    style: dark
+  scale_bar:
+    style: dashed
+    detection:
+      count_range: [20, 80]
+      span_min: 100
+
+Regulus8100:
+  vendor: Hitachi
+  type: cold-FE-SEM
+  data_bar:
+    style: dark
+  scale_bar:
+    style: dashed
+    detection:
+      count_range: [20, 80]
+      span_min: 100
+
+Regulus8230:
+  vendor: Hitachi
+  type: cold-FE-SEM
+  data_bar:
+    style: dark
+  scale_bar:
+    style: dashed
+    detection:
+      count_range: [20, 80]
+      span_min: 100
+
+S-4800:
+  vendor: Hitachi
+  type: FE-SEM
+  data_bar:
+    style: dark
+  scale_bar:
+    style: dashed
+    detection:
+      count_range: [15, 70]
+      span_min: 80
+
+# ── FEI / Thermo Fisher ───────────────────────────────
+Quanta:
+  vendor: FEI
+  type: ESEM
+  variants: [Quanta 200, Quanta 250, Quanta 400, Quanta 450, Quanta 650, Quanta FEG]
+  data_bar:
+    style: dark              # 底部黑色数据栏
+  scale_bar:
+    style: solid             # 微区图底部单线标尺
+    detection:
+      count_range: [30, 100]
+      span_min: 120
+  metadata:
+    tiff_tags: [34682]       # FEI_SEM tag
+    format: ini              # [Scan] PixelWidth=... 格式
+
+Nova:
+  vendor: FEI
+  type: NanoSEM
+  variants: [Nova NanoSEM 230, Nova NanoSEM 430, Nova NanoSEM 450, Nova NanoSEM 650]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 90]
+      span_min: 100
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Helios:
+  vendor: FEI/Thermo
+  type: FIB-SEM
+  variants: [Helios 5, Helios 5 Hydra, Helios G4, Helios Nanolab 600, Helios Nanolab 660]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 100]
+      span_min: 120
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Scios:
+  vendor: FEI/Thermo
+  type: FIB-SEM
+  variants: [Scios, Scios 2]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 90]
+      span_min: 100
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Talos:
+  vendor: FEI/Thermo
+  type: TEM
+  variants: [Talos F200, Talos F200X, Talos L120C, Talos Arctica]
+  data_bar:
+    style: dark
+    position: bottom
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 80]
+      span_min: 80
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Titan:
+  vendor: FEI/Thermo
+  type: TEM
+  variants: [Titan Krios, Titan Themis]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 90]
+      span_min: 80
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Apreo:
+  vendor: Thermo Fisher
+  type: FE-SEM
+  variants: [Apreo, Apreo S, Apreo 2, Apreo C, Apreo ChemiSEM]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 100]
+      span_min: 120
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Verios:
+  vendor: Thermo Fisher
+  type: FE-SEM
+  variants: [Verios, Verios 5, Verios G4]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 100]
+      span_min: 120
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+Axia:
+  vendor: Thermo Fisher
+  type: ChemiSEM
+  variants: [Axia ChemiSEM]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 90]
+      span_min: 100
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+# ── Zeiss ─────────────────────────────────────────────
+GeminiSEM:
+  vendor: Zeiss
+  type: FE-SEM
+  variants: [GeminiSEM 300, GeminiSEM 450, GeminiSEM 500, GeminiSEM 560]
+  data_bar:
+    style: light             # 浅色底数据栏
+    position: bottom
+  scale_bar:
+    style: solid             # 微区图底部亮线标尺
+    detection:
+      count_range: [30, 120]
+      span_min: 120
+  metadata:
+    tiff_tags: [34118]       # Zeiss 自定义标签
+    format: xml              # <Scaling><Items><Distance><Value>...</Value>
+
+Sigma:
+  vendor: Zeiss
+  type: FE-SEM
+  variants: [Sigma 300, Sigma 500, Sigma VP]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 120]
+      span_min: 120
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+Ultra:
+  vendor: Zeiss
+  type: FE-SEM
+  variants: [Ultra 55, Ultra 60, Ultra Plus]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 100]
+      span_min: 100
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+Supra:
+  vendor: Zeiss
+  type: FE-SEM
+  variants: [Supra 25, Supra 35, Supra 40, Supra 55, Supra 60]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 100]
+      span_min: 100
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+EVO:
+  vendor: Zeiss
+  type: tungsten-SEM
+  variants: [EVO 10, EVO 15, EVO 25, EVO LS]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 100]
+      span_min: 100
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+Crossbeam:
+  vendor: Zeiss
+  type: FIB-SEM
+  variants: [Crossbeam 350, Crossbeam 550, Crossbeam Laser]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 120]
+      span_min: 120
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+Merlin:
+  vendor: Zeiss
+  type: FE-SEM
+  variants: [Merlin, Merlin Compact]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 100]
+      span_min: 100
+  metadata:
+    tiff_tags: [34118]
+    format: xml
+
+# ── Tescan ────────────────────────────────────────────
+Mira:
+  vendor: Tescan
+  type: FE-SEM
+  variants: [Mira, Mira3, Mira4, Mira XMH]
+  data_bar:
+    style: dark             # 底部黑色数据栏
+  scale_bar:
+    style: solid            # 微区图底部白线标尺
+    detection:
+      count_range: [30, 110]
+      span_min: 120
+  metadata:
+    format: text            # ImageDescription 含 "PixelSize = X nm"
+
+Vega:
+  vendor: Tescan
+  type: tungsten-SEM
+  variants: [Vega, Vega3, Vega4]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 100]
+      span_min: 100
+  metadata:
+    format: text
+
+Solaris:
+  vendor: Tescan
+  type: FIB-SEM
+  variants: [Solaris, Solaris X]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 110]
+      span_min: 120
+  metadata:
+    format: text
+
+Amber:
+  vendor: Tescan
+  type: FIB-SEM
+  variants: [Amber, Amber X, Amber GH]
+  data_bar:
+    style: dark
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [30, 110]
+      span_min: 120
+  metadata:
+    format: text
+
+# ── JEOL ──────────────────────────────────────────────
+JSM:
+  vendor: JEOL
+  type: SEM
+  variants: [JSM-IT200, JSM-IT500, JSM-IT700, JSM-IT800,
+             JSM-7900F, JSM-7800F, JSM-7610F, JSM-7200F]
+  data_bar:
+    style: light
+    position: bottom
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [20, 90]
+      span_min: 100
+  metadata:
+    tiff_tags: [65002]       # JEOL 自定义标签
+    format: text
+
+JEM:
+  vendor: JEOL
+  type: TEM
+  variants: [JEM-1400, JEM-2100, JEM-2800, JEM-F200, JEM-ARM300F]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [20, 80]
+      span_min: 80
+  metadata:
+    tiff_tags: [65002]
+    format: text
+
+JIB:
+  vendor: JEOL
+  type: FIB-SEM
+  variants: [JIB-4700F, JIB-PS500i]
+  data_bar:
+    style: light
+  scale_bar:
+    style: solid
+    detection:
+      count_range: [25, 90]
+      span_min: 100
+  metadata:
+    tiff_tags: [65002]
+    format: text
+
+# ── Phenom (桌面电镜) ─────────────────────────────────
+Phenom:
+  vendor: Thermo Fisher
+  type: desktop-SEM
+  variants: [Phenom XL, Phenom Pro, Phenom Pure, Phenom Pharos]
+  data_bar:
+    style: dark
+    position: bottom-right
+  scale_bar:
+    style: solid             # 直接渲染在图像上
+    detection:
+      count_range: [25, 80]
+      span_min: 80
+  metadata:
+    tiff_tags: [34682]
+    format: ini
+
+# ── TESCAN (另有 TESCAN 品牌写法) ─────────────────────
+# TESCAN = Tescan, 同 Tescan 系列

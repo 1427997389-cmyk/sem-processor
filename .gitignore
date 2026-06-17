@@ -8,3 +8,4 @@ output/
 *.egg-info/
 dist/
 build/
+test_*.tif

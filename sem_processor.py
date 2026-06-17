@@ -265,7 +265,291 @@ class Enhancer:
 # 4. ScaleBarExtractor
 # ═══════════════════════════════════════════════════════
 class ScaleBarExtractor:
-    """标尺提取：图形检测 → OCR 微区图 → OCR 数据栏 → 手动"""
+    """标尺提取：TIFF元数据 → 图形检测 → OCR 微区图 → OCR 数据栏 → 手动"""
+
+    # ── TIFF 元数据提取 ──────────────────────────────────
+
+    # Known SEM metadata patterns in ImageDescription / tags
+    _METADATA_PATTERNS = [
+        # FEI / Thermo Fisher — INI-style ImageDescription or tag 34682
+        # [Scan] section with PixelWidth in meters
+        (r'(?i)\[Scan\].*?PixelWidth\s*=\s*([0-9.eE+-]+)', re.DOTALL,
+         lambda m: {'pixel_size_nm': float(m.group(1)) * 1e9}),
+        # FEI / Thermo — alternative: PixelSize with unit
+        (r'(?i)PixelSize\s*=\s*([0-9.eE+-]+)\s*(nm|µm|um|mm)?', re.IGNORECASE,
+         lambda m: {'pixel_size_nm': float(m.group(1)) *
+                    ({'nm': 1, 'µm': 1000, 'um': 1000, 'mm': 1e6}.get(
+                        (m.group(2) or '').lower(), 1.0))}),
+        # FEI / Thermo — Image Pixel Size in meters
+        (r'(?i)Image\s*Pixel\s*Size\s*=\s*([0-9.eE+-]+)', re.IGNORECASE,
+         lambda m: {'pixel_size_nm': float(m.group(1)) * 1e9}),
+        # Zeiss — XML: <Distance><Value>X</Value></Distance>...<Pixels>N</Pixels>
+        (r'<Distance>.*?<Value>\s*([0-9.eE+-]+)\s*</Value>.*?</Distance>'
+         r'.*?<Pixels>\s*(\d+)\s*</Pixels>', re.DOTALL,
+         lambda m: {'bar_value': float(m.group(1)),
+                    'bar_pixels': int(m.group(2))}),
+        # Zeiss — alternate: <Scaling>...<Value>X</Value>...<Pixels>N</Pixels>
+        (r'<Scaling>.*?<Value>\s*([0-9.eE+-]+)\s*</Value>.*?'
+         r'<Pixels>\s*(\d+)\s*</Pixels>', re.DOTALL,
+         lambda m: {'bar_value': float(m.group(1)),
+                    'bar_pixels': int(m.group(2))}),
+        # Tescan — PixelSize = X nm
+        (r'(?i)PixelSize\s*=\s*([0-9.eE+-]+)\s*(nm|µm|um)', re.IGNORECASE,
+         lambda m: {'pixel_size_nm': float(m.group(1)) *
+                    ({'nm': 1, 'µm': 1000, 'um': 1000}.get(
+                        (m.group(2) or 'nm').lower(), 1))}),
+        # Hitachi — Scale = X µm
+        (r'(?i)Scale\s*[:=]\s*([0-9.]+)\s*(nm|µm|um|mm)', re.IGNORECASE,
+         lambda m: {'bar_value': float(m.group(1)),
+                    'unit': m.group(2).lower()}),
+        # Hitachi SU8600 — data bar text pattern: "X µm  x50.0k"
+        (r'(?i)([0-9.]+)\s*(µm|nm|mm|um)\s*x\s*([0-9.,]+[kK]?)', re.IGNORECASE,
+         lambda m: {'bar_value': float(m.group(1)),
+                    'unit': m.group(2).lower(),
+                    'mag_text': m.group(3)}),
+        # Generic — "Pixel size = X nm" or "PixelSize: X µm"
+        (r'(?i)pixel\s*size\s*[:=]\s*([0-9.eE+-]+)\s*(nm|µm|um|mm)?', re.IGNORECASE,
+         lambda m: {'pixel_size_nm': float(m.group(1)) *
+                    ({'nm': 1, 'µm': 1000, 'um': 1000, 'mm': 1e6,
+                      '': 1, None: 1}.get((m.group(2) or '').lower(), 1))}),
+        # Generic — "Scale bar = X µm, N pixels"
+        (r'(?i)scale\s*bar\s*[:=]\s*([0-9.eE+-]+)\s*(nm|µm|um|mm)\s*,?\s*(\d+)\s*(?:px|pixels)?', re.IGNORECASE,
+         lambda m: {'bar_value': float(m.group(1)),
+                    'unit': m.group(2).lower(),
+                    'bar_pixels': int(m.group(3))}),
+        # Generic — "Micron bar = X pixels" or "scalebar = X px"
+        (r'(?i)(?:micron|scale)\s*bar\s*[:=]\s*(\d+)\s*(?:px|pixels)', re.IGNORECASE,
+         lambda m: {'bar_pixels': int(m.group(1))}),
+        # Hitachi — embedded scale data in SEM data tag
+        (r'(?i)(?:Mag|Magnification)\s*[:=]\s*[xX×]?\s*([0-9.,]+)\s*([kK])?', re.IGNORECASE,
+         lambda m: {'mag_text': m.group(1) + (m.group(2) or '')}),
+    ]
+
+    # TIFF tag IDs known to carry SEM metadata
+    _SEM_TAG_IDS = {
+        34682: 'FEI_SEM',       # FEI/Thermo Fisher SEM metadata
+        34118: 'Zeiss_SEM',     # Zeiss custom
+        65000: 'Hitachi_SEM',   # Hitachi custom
+        65001: 'Hitachi_SEM2',
+        65002: 'JEOL_SEM',      # JEOL custom
+        40001: 'Generic_SEM',
+    }
+
+    @staticmethod
+    def extract_from_metadata(path) -> dict | None:
+        """从 TIFF 元数据提取标尺信息。支持 FEI/Zeiss/Tescan/Hitachi/JEOL。
+        返回 {value, unit, pixel_length, source, confidence, mag} 或 None。"""
+        if not HAS_TIFFFILE:
+            return None
+
+        try:
+            tf = tifffile.TiffFile(str(path))
+        except Exception:
+            return None
+
+        metadata_text = ''
+
+        try:
+            # 1) Collect all metadata text sources from all pages
+            metadata_parts = []
+            seen_texts = set()  # Deduplicate across pages
+
+            for page in tf.pages:
+                for tag in page.tags.values():
+                    mt = ScaleBarExtractor._decode_tag_value(tag.value)
+                    if not mt or len(mt) < 5:
+                        continue
+                    # Skip tifffile-injected internal metadata (JSON shape dicts)
+                    if mt.strip().startswith('{"shape":'):
+                        continue
+                    # Deduplicate
+                    key = f'{tag.code}:{mt[:50]}'
+                    if key not in seen_texts:
+                        seen_texts.add(key)
+                        # Label known SEM tags
+                        label = ScaleBarExtractor._SEM_TAG_IDS.get(tag.code, '')
+                        if label:
+                            metadata_parts.append(f'[{label}]\n{mt}')
+                        elif tag.code in (270, 269, 271):
+                            metadata_parts.append(mt)
+                        else:
+                            metadata_parts.append(mt)
+
+            # Also try XMP metadata
+            try:
+                page0 = tf.pages[0]
+                xmp = getattr(page0, 'xmp', None)
+                if xmp and isinstance(xmp, str) and len(xmp) > 50:
+                    if xmp[:50] not in seen_texts:
+                        metadata_parts.append(xmp)
+            except Exception:
+                pass
+
+            metadata_text = '\n'.join(metadata_parts)
+
+            if not metadata_text.strip():
+                return None
+
+            # 2) Try known patterns
+            best = None
+            for pattern, flags, resolver in ScaleBarExtractor._METADATA_PATTERNS:
+                try:
+                    m = re.search(pattern, metadata_text, flags or 0)
+                    if not m:
+                        continue
+                    info = resolver(m)
+                    if not info:
+                        continue
+
+                    result = ScaleBarExtractor._build_from_metadata_info(info)
+                    if result and (best is None or result['confidence'] > best['confidence']):
+                        best = result
+                except Exception:
+                    continue
+
+            # 3) If nothing matched, try generic numeric extraction
+            if best is None:
+                best = ScaleBarExtractor._extract_generic_metadata(metadata_text)
+
+            return best
+
+        except Exception:
+            return None
+        finally:
+            try:
+                tf.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _decode_tag_value(val) -> str | None:
+        """Decode a TIFF tag value to string, handling bytes/ndarray/nested dicts."""
+        if val is None:
+            return None
+        if isinstance(val, str):
+            return val
+        if isinstance(val, bytes):
+            try:
+                return val.decode('utf-8', errors='replace')
+            except Exception:
+                try:
+                    return val.decode('latin-1', errors='replace')
+                except Exception:
+                    return None
+        if isinstance(val, np.ndarray):
+            if val.dtype.kind in ('S', 'a'):  # byte strings
+                try:
+                    s = b''.join(val.flat).decode('utf-8', errors='replace')
+                    return s
+                except Exception:
+                    return None
+            return None
+        # Nested dict (some tifffile versions)
+        if isinstance(val, dict):
+            parts = []
+            for k, v in val.items():
+                decoded = ScaleBarExtractor._decode_tag_value(v)
+                if decoded:
+                    parts.append(f'{k}={decoded}')
+            return '\n'.join(parts) if parts else None
+        # Anything else → stringify
+        try:
+            s = str(val)
+            return s if len(s) > 5 else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _build_from_metadata_info(info: dict) -> dict | None:
+        """Convert raw metadata parsing result to a standard scale_info dict."""
+        unit = info.get('unit', 'µm')
+        # Normalize unit
+        unit = {'um': 'µm', 'micrometer': 'µm', 'nanometer': 'nm',
+                'millimeter': 'mm', 'micron': 'µm'}.get(unit.lower(), unit)
+
+        bar_value = info.get('bar_value')
+        bar_pixels = info.get('bar_pixels')
+        pixel_size_nm = info.get('pixel_size_nm')
+
+        # If we have bar value + bar pixels → direct scale
+        if bar_value and bar_pixels:
+            return {
+                'value': bar_value, 'unit': unit,
+                'pixel_length': bar_pixels,
+                'source': 'metadata', 'confidence': 0.98,
+                'mag': None, 'needs_confirmation': False,
+                'raw_databar_text': '',
+            }
+
+        # If we have pixel size and bar value → compute bar pixels
+        # pixel_size_nm: physical nm per pixel
+        if pixel_size_nm and bar_value:
+            # Convert bar_value to nm
+            unit_to_nm = {'nm': 1, 'µm': 1000, 'um': 1000, 'mm': 1e6}
+            bar_nm = bar_value * unit_to_nm.get(unit, 1000)
+            bar_px = int(round(bar_nm / pixel_size_nm))
+            return {
+                'value': bar_value, 'unit': unit,
+                'pixel_length': bar_px,
+                'source': 'metadata', 'confidence': 0.92,
+                'mag': None, 'needs_confirmation': False,
+                'raw_databar_text': '',
+            }
+
+        # If we only have pixel_size_nm → try to compute a reasonable bar
+        if pixel_size_nm:
+            # Default: generate a clean bar at ~20% image width
+            # (can't know without image dims here; caller provides later)
+            return {
+                'value': None, 'unit': 'µm',
+                'pixel_size_nm': pixel_size_nm,
+                'pixel_length': 0,  # Will be filled by renderer
+                'source': 'metadata_pixel_size', 'confidence': 0.75,
+                'mag': None, 'needs_confirmation': True,
+                'raw_databar_text': f'pixel_size={pixel_size_nm}nm',
+            }
+
+        return None
+
+    @staticmethod
+    def _extract_generic_metadata(text: str) -> dict | None:
+        """Fallback: extract any scale-related numbers from metadata text."""
+        # Try to find "X µm" or "X nm" near "scale" or "bar" keywords
+        scale_section = text
+        for kw in ('scale', 'bar', 'micron', 'scaling', 'pixel'):
+            idx = text.lower().find(kw)
+            if idx >= 0:
+                start = max(0, idx - 50)
+                end = min(len(text), idx + 200)
+                scale_section = text[start:end]
+                break
+
+        # Find numeric + unit pairs
+        m = re.search(r'(\d+\.?\d*)\s*(µm|nm|mm|um)\b', scale_section, re.IGNORECASE)
+        if not m:
+            m = re.search(r'(\d+\.?\d*)\s*(µm|nm|mm|um)\b', text, re.IGNORECASE)
+        if not m:
+            return None
+
+        val = float(m.group(1))
+        unit = m.group(2).lower().replace('μ', 'u').replace('µ', 'u')
+        unit = {'um': 'µm', 'nm': 'nm', 'mm': 'mm'}.get(unit, 'µm')
+
+        # Try to find associated pixel count
+        px_m = re.search(r'(?:bar|scale|length|width|pixels?)\s*[:=]?\s*(\d+)\s*(?:px|pixels?)?\b',
+                         scale_section, re.IGNORECASE)
+        bar_px = int(px_m.group(1)) if px_m else 0
+
+        return {
+            'value': val, 'unit': unit,
+            'pixel_length': bar_px,
+            'source': 'metadata_generic', 'confidence': 0.65 if bar_px > 0 else 0.45,
+            'mag': None,
+            'needs_confirmation': bar_px == 0,
+            'raw_databar_text': text[:200],
+        }
+
+    # ── OCR / 图形检测 ──────────────────────────────────
 
     @staticmethod
     def _ocr(region: np.ndarray, psm: int = 6) -> str:
@@ -377,14 +661,24 @@ class ScaleBarExtractor:
         return {'mag': mag, 'raw_text': text.strip()}
 
     @classmethod
-    def extract(cls, pixels, data_bar_info, manual=None) -> dict:
+    def extract(cls, pixels, data_bar_info, manual=None,
+                file_path=None) -> dict:
         """统一入口：返回 {value, unit, pixel_length, source, confidence, mag,
-           needs_confirmation, raw_databar_text}"""
+           needs_confirmation, raw_databar_text}
+        检测优先级: TIFF元数据 > 手动 > 图形检测 > OCR微区图 > OCR数据栏
+        """
         if manual:
             return {**manual, 'source': 'manual', 'confidence': 1.0,
                     'pixel_length': manual.get('pixel_length', 0),
                     'needs_confirmation': False, 'mag': None, 'raw_databar_text': ''}
 
+        # ── 1st priority: TIFF metadata (most reliable) ──
+        if file_path:
+            meta = cls.extract_from_metadata(file_path)
+            if meta and meta.get('confidence', 0) >= 0.90:
+                return meta
+
+        # ── 2nd priority: graphical + OCR fallback ──
         graphic = cls.detect_graphical(pixels, data_bar_info)
         px = graphic['pixel_length'] if graphic else 0
         mc = cls.ocr_micrograph_bottom(pixels, data_bar_info)
@@ -405,6 +699,13 @@ class ScaleBarExtractor:
                     'source': 'graphical', 'confidence': 0.45, 'mag': mag,
                     'needs_confirmation': True,
                     'raw_databar_text': dbi.get('raw_text', '')}
+
+        # ── 3rd priority: lower-confidence metadata ──
+        if file_path:
+            meta = cls.extract_from_metadata(file_path)
+            if meta:
+                return meta
+
         return {'value': None, 'unit': 'µm', 'pixel_length': 0,
                 'source': 'none', 'confidence': 0.0, 'mag': mag,
                 'needs_confirmation': True,
@@ -534,7 +835,31 @@ class SEMProcessor:
         si = ScaleBarExtractor.extract(
             d.get('original_pixels', d['pixels']),
             d.get('data_bar_info', {}),
-            manual=d.get('manual_scale'))
+            manual=d.get('manual_scale'),
+            file_path=d.get('path'))
+
+        # Handle pixel_size_nm metadata (no bar value yet)
+        psm = si.get('pixel_size_nm')
+        if psm and si.get('pixel_length', 0) == 0 and not si.get('value'):
+            h, w = d['pixels'].shape
+            # Compute a clean bar: target ~20% image width in nm
+            target_nm = (w * 0.20) * psm
+            for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000):
+                if s >= target_nm: target_nm = s; break
+            unit = 'nm'
+            display_val = target_nm
+            # Convert to µm if >= 1000nm
+            if target_nm >= 1000:
+                unit = 'µm'
+                display_val = target_nm / 1000
+            si['value'] = display_val
+            si['unit'] = unit
+            si['pixel_length'] = int(round(target_nm / psm))
+            si['confidence'] = 0.80
+            si['needs_confirmation'] = False
+            self.log.append(f"标尺: 从元数据像素尺寸 ({psm:.1f}nm/px) 计算 → "
+                            f"{display_val} {unit} ({si['pixel_length']}px)")
+
         d['scale_info'] = si
         if si['source'] != 'none':
             d['pixels'] = ScaleBarRenderer.render(d['pixels'], si)
