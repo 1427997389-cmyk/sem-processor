@@ -1,0 +1,52 @@
+# SEM 图片批量处理 — 默认配置
+
+crop:
+  data_bar:
+    enabled: true
+    safety_margin_px: 5
+    bright_threshold: 0.85       # row bright_frac 超过此值为数据栏行
+    search_region_pct: 0.35      # 搜索底部 35% 区域
+  black_borders:
+    enabled: true
+    threshold: 0.02              # 2% 最大亮度
+    min_width_px: 3
+
+enhance:
+  clahe:
+    enabled: false
+    clip_limit: 2.0
+    tile_size: 8
+  unsharp_mask:
+    enabled: false
+    sigma: 1.5
+    strength: 0.7
+  denoise:
+    enabled: false
+    strength: 3.0
+  percentile_stretch:
+    enabled: false
+    low: 2.0
+    high: 98.0
+
+scale_bar:
+  extraction:
+    ocr_enabled: true
+    graphical_fallback: true
+    manual_fallback: true
+    ocr_psm: 6
+  rendering:
+    position: "bottom-right"
+    margin_pct: 5
+    bar_width_pct: 20           # 标尺目标宽度
+    bar_height_px: 3            # 细线
+    color: [255, 255, 255]     # 纯白
+    border: false               # 无边框
+    border_color: [0, 0, 0]
+    font_size: 32               # PIL font size (px)
+    show_unit: true
+
+output:
+  formats: ["tif", "png"]
+  tif_bit_depth: 16
+  preview_side_by_side: true
+  log_format: "json"

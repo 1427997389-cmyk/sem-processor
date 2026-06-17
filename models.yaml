@@ -1,0 +1,13 @@
+# SEM 型号预设 — 自动匹配标尺参数
+# 新型号会自动追加，手动确认后保存
+
+SU8600:
+  # Hitachi SU8600 冷场发射扫描电镜
+  # 标尺格式：微区图底部嵌入虚线标尺 + 底部数据栏
+  data_bar:
+    style: dark  # 暗底亮字数据栏
+  scale_bar:
+    style: dashed  # 虚线标尺嵌入微区图底部
+    detection:
+      count_range: [20, 80]
+      span_min: 100
